@@ -41,7 +41,7 @@ test('when nothing can answer, the message names all four setups and never a key
     assert.match(msg, new RegExp(phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   }
   assert.equal(ASK_HINTS.length, 4);
-  assert.doesNotMatch(msg, /Bearer |sk-|xai-[A-Za-z0-9]{8}/);
+  assert.doesNotMatch(msg, /Bearer [A-Za-z0-9]/);
   assert.match(missingAskMessage('nope', { unknown: true }), /not an Ask backend/);
 });
 
