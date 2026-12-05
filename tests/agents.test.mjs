@@ -15,6 +15,16 @@ test('Codex is recognised by the variables it sets for every command', () => {
   assert.equal(detectAgent({}, { CLAUDECODE: '1' }), 'claude');
 });
 
+test('Cursor and Grok are recognised by the variables they set, and a key alone is not Grok', () => {
+  assert.equal(detectAgent({}, { CURSOR_AGENT: '1' }), 'cursor');
+  assert.equal(detectAgent({}, { CURSOR_CONVERSATION_ID: 'abc' }), 'cursor');
+  assert.equal(detectAgent({}, { GROK_AGENT: '1' }), 'grok');
+  assert.equal(detectAgent({}, { XAI_AGENT: '1' }), 'grok');
+  assert.equal(detectAgent({}, { XAI_API_KEY: 'present' }), 'claude');
+  assert.equal(detectAgent({ agent: 'cursor' }, { CODEX_THREAD_ID: 'abc' }), 'cursor');
+  assert.equal(detectAgent({ agent: 'grok' }, { CURSOR_AGENT: '1' }), 'grok');
+});
+
 test('--agent and FLOORPLAN_AGENT override the guess, and nonsense is ignored', () => {
   assert.equal(detectAgent({ agent: 'codex' }, {}), 'codex');
   assert.equal(detectAgent({ agent: 'Claude' }, { CODEX_THREAD_ID: 'abc' }), 'claude');
@@ -32,6 +42,19 @@ test('a map built under Codex records it, and leaves the project notes alone', (
     assert.ok(!fs.existsSync(path.join(root, 'CLAUDE.local.md')), 'no CLAUDE.local.md');
     assert.ok(!fs.existsSync(path.join(root, 'AGENTS.md')), 'no AGENTS.md');
   } finally { cleanup(root); }
+});
+
+test('a map built under Cursor or Grok records it and leaves the project notes alone', () => {
+  for (const agent of ['cursor', 'grok']) {
+    const root = shopApp();
+    try {
+      run('scan.mjs', root);
+      const out = run('build.mjs', root, '--agent', agent);
+      assert.equal(readGraph(root).meta.agent, agent);
+      assert.match(out, new RegExp(`AGENT {2}${agent === 'cursor' ? 'Cursor' : 'Grok'}`));
+      assert.ok(!fs.existsSync(path.join(root, 'CLAUDE.local.md')), 'no CLAUDE.local.md');
+    } finally { cleanup(root); }
+  }
 });
 
 test('a map built under Claude Code records it, and adds the CLAUDE.local.md note only when asked', () => {
@@ -84,4 +107,8 @@ test("open.mjs names the program that answers questions, even when another one a
   assert.equal(cliLabel('codex', 'othertool v1.2.0'), 'othertool, found as the codex command');
   // text that isn't a program and its version leaves the usual name
   assert.equal(cliLabel('claude', 'unknown'), 'the Claude Code CLI');
+  assert.equal(cliLabel('cursor', 'Cursor Agent 1.0.0'), 'the Cursor CLI');
+  assert.equal(cliLabel('cursor', ''), 'the Cursor CLI');
+  assert.equal(cliLabel('cursor', 'devin 1.2.0'), 'devin, found as the cursor command');
+  assert.equal(cliLabel('grok', ''), 'Grok');
 });

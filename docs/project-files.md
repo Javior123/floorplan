@@ -14,7 +14,8 @@ Floorplan writes to exactly two places in your project: the `floorplan/` folder,
 | `recent-work.json` | What was just worked on, and why. Replaced on every update | Rarely. The AI writes it |
 | `custom-flows.json` | Flows requested from the map | Only to delete one |
 | `health-dismissed.json` | Health issues you marked **Not a problem**, with your reasons | Only to undo one. **Show again** on the map does it too |
-| `serve.mjs` | Serves the map locally and answers questions through the Claude Code CLI or Codex | No |
+| `serve.mjs` | Serves the map locally and answers questions through the Cursor CLI, Grok, Claude Code or Codex | No |
+| `ask-backends.mjs` | How those backends are chosen, and Grok's read-only file tools | No |
 | `query.mjs` | Looks things up in the map from the command line; Claude and Codex use it too | No |
 | `page-safety.mjs` | How `serve.mjs` puts data into the page it serves and exports, and those pages' Content-Security-Policy | No |
 | `artifact.html` | A copy for opening in the Claude app, only if you asked for one | No |

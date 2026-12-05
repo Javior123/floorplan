@@ -626,8 +626,14 @@ const AGENT_ID = window.FLOORPLAN_SERVER?.engine || window.FLOORPLAN_SERVER?.wan
 const AGENT = AGENT_ID === 'codex'
   ? { id: 'codex', name: 'Codex', app: 'Codex', cli: 'Codex', docs: 'https://developers.openai.com/codex',
       signIn: 'Open the Codex app (or run <code>codex login</code> in a terminal) to sign in, then ask again.' }
+  : AGENT_ID === 'cursor'
+  ? { id: 'cursor', name: 'Cursor', app: 'Cursor', cli: 'the Cursor CLI', docs: 'https://cursor.com/docs/cli/overview',
+      signIn: 'Run <code>agent login</code> (or <code>cursor-agent login</code>) in a terminal, then ask again.' }
+  : AGENT_ID === 'grok'
+  ? { id: 'grok', name: 'Grok', app: 'Grok', cli: 'Grok', docs: 'https://docs.x.ai',
+      signIn: 'Set <code>XAI_API_KEY</code> for the map server (it stays on this computer), then ask again.' }
   : AGENT_ID === 'none'
-  ? { id: 'none', name: 'AI', app: 'your AI coding agent', cli: 'the Claude Code CLI or Codex', docs: 'https://github.com/haydenschmitty/floorplan#install',
+  ? { id: 'none', name: 'AI', app: 'your AI coding agent', cli: 'Cursor, Grok, the Claude Code CLI or Codex', docs: 'https://github.com/haydenschmitty/floorplan#install',
       signIn: 'Sign in to it in a terminal, then ask again.' }
   : { id: 'claude', name: 'Claude', app: 'Claude Code', cli: 'the Claude Code CLI', docs: 'https://docs.claude.com/en/docs/claude-code/overview',
       signIn: 'Run <code>claude</code> in a terminal once to sign in, then ask again.' };
@@ -2016,9 +2022,13 @@ const Q = createGraphQuery(G);
 const askState = { engine: null, sample: null, busy: false, ctl: null, session: null, turns: [], last: null };
 const askInput = $('#ask-input'), askSend = $('#ask-send'), sheet = $('#ask-sheet'), warn = $('#ask-warn');
 const DOCS = 'https://docs.claude.com/en/docs/claude-code/overview'; // the Claude app's tip: install the CLI
+// Shown when nothing can answer. The server's hints are the same text, escaped; this copy is for a map opened as a file.
+const SETUP_LINES = Array.isArray(window.FLOORPLAN_SERVER?.hints) && window.FLOORPLAN_SERVER.hints.length
+  ? window.FLOORPLAN_SERVER.hints.map((line) => h(line)).join('<br>')
+  : '<b>Cursor CLI.</b> Install <code>agent</code> or <code>cursor-agent</code>, sign in with <code>agent login</code>, no API key. <a href="https://cursor.com/docs/cli/overview" target="_blank" rel="noopener">Cursor CLI</a><br><b>Grok.</b> Set <code>XAI_API_KEY</code> for the server (never sent to this page). Default model grok-4.7.<br><b>Claude Code.</b> Install <code>claude</code> and sign in. <a href="https://docs.claude.com/en/docs/claude-code/overview" target="_blank" rel="noopener">Claude Code</a><br><b>Codex.</b> Install <code>codex</code> and sign in. <a href="https://developers.openai.com/codex" target="_blank" rel="noopener">Codex</a>';
 const WARNINGS = {
-  no_engine: `Asking needs <b>${AGENT.cli}</b>. From the codebase root run <code>node floorplan/serve.mjs</code>${AGENT.id === 'claude' ? ', or open this map in the Claude app' : ''}.`,
-  cli_missing: `Requires <b>${AGENT.cli}</b> installed to work. <a href="${AGENT.docs}" target="_blank" rel="noopener">Install it</a>, then restart <code>serve.mjs</code>.`,
+  no_engine: `Asking needs a backend on this computer. From the codebase root run <code>node floorplan/serve.mjs</code> after one of these is set up${AGENT.id === 'claude' ? ', or open this map in the Claude app' : ''}:<br>${SETUP_LINES}`,
+  cli_missing: `${AGENT.id === 'none' ? 'Nothing is available to answer yet.' : `<b>${AGENT.cli}</b> was not found.`} Set up any one of these, then restart <code>serve.mjs</code>:<br>${SETUP_LINES}<br>Or choose with <code>FLOORPLAN_ASK_BACKEND=cursor|grok|claude|codex</code>.`,
   not_logged_in: `${Cap(AGENT.cli)} isn't signed in. ${AGENT.signIn}`,
   app_unavailable: `Claude isn't available for this map in this view.`,
   not_granted: `Claude access was declined for this map. Reload the page to be asked again.`,
@@ -2038,7 +2048,11 @@ function setEngine(engine, label, warning) {
   tag.className = 'engine ' + (engine ? 'ok' : 'warn');
   tag.innerHTML = `<i></i>${h(engine ? label : 'Unavailable')}${engine === 'app' ? `<button type="button" class="einfo" title="Install the Claude Code CLI for a better experience" aria-label="About the Claude Code CLI"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></button>` : ''}`;
   tag.querySelector('.einfo')?.addEventListener('click', () => setWarning(warn.hidden || !warn.classList.contains('info') ? 'cli_tip' : null));
-  tag.title = engine === 'cli' ? `Answers come from ${AGENT.cli} on this computer, which can read the source` : engine === 'app' ? 'Answers come from Claude in the Claude app, using the map (not the source files)' : '';
+  tag.title = engine === 'cli'
+    ? (AGENT.id === 'grok' ? 'Answers come from Grok through the xAI API. The API key stays on this computer. Grok can only read files inside the project.'
+      : AGENT.id === 'cursor' ? 'Answers come from the Cursor CLI in read-only ask mode, on your Cursor sign-in.'
+      : `Answers come from ${AGENT.cli} on this computer, which can read the source`)
+    : engine === 'app' ? 'Answers come from Claude in the Claude app, using the map (not the source files)' : '';
   askInput.disabled = !engine;
   askSend.disabled = !engine;
   askInput.placeholder = engine ? `Ask anything about ${G.project.name}…` : 'Asking is unavailable';
@@ -2048,7 +2062,7 @@ function setEngine(engine, label, warning) {
 }
 async function detectEngine() {
   const S = window.FLOORPLAN_SERVER;
-  if (S) { S.cli ? setEngine('cli', AGENT.app + (S.model ? ' · ' + S.model : '')) : setEngine(null, null, 'cli_missing'); return; }
+  if (S) { S.cli ? setEngine('cli', (S.label || AGENT.app) + (S.model ? ' · ' + S.model : '')) : setEngine(null, null, 'cli_missing'); return; }
   if (window.claude?.use) {
     setEngine(null, null); $('#ask-engine').innerHTML = '<i></i>connecting…';
     let sample = null;
@@ -2108,7 +2122,8 @@ function showProgress(question, lines) {
 }
 function renderAnswer(a) {
   const steps = a.steps?.length >= 2;
-  sheetShell(a.question, `${md(a.answer)}
+  const via = a.backend ? `<p style="color:var(--text-3);font-size:12.5px;margin:0 0 8px">Answered by ${h(a.backend)}</p>` : '';
+  sheetShell(a.question, `${via}${md(a.answer)}
     <div class="sheet-actions">${steps ? `<button class="btn soft" data-act="steps">${iconI('right')}Walk through ${a.steps.length} steps</button>` : ''}</div>
     ${a.followups?.length ? `<div class="followups">${a.followups.slice(0, 3).map((f) => `<button data-follow="${hk(f)}">${h(f)}</button>`).join('')}</div>` : ''}`);
 }
@@ -2117,7 +2132,7 @@ function showAnswer(raw, question) {
   const items = clean(raw.items);
   const steps = clean(raw.steps);
   for (const s of steps) if (!items.some((x) => x.id === s.id)) items.push({ id: s.id, note: s.note });
-  const a = { title: String(raw.title || 'Answer'), answer: String(raw.answer || ''), items: items.slice(0, 18), steps, followups: (raw.followups || []).map(String), question };
+  const a = { title: String(raw.title || 'Answer'), answer: String(raw.answer || ''), items: items.slice(0, 18), steps, followups: (raw.followups || []).map(String), question, backend: String(raw.backendLabel || raw.backend || '') };
   askState.last = a;
   if (a.items.length) { state.answer = a; go('q:answer', { force: true, after: () => renderAnswer(a) }); }
   else renderAnswer(a);

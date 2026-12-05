@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// floorplan describer: turn the built graph into per-module worksheets that Claude (or parallel
-// subagents) use to write a human-readable name + one-line description for every file and route.
+// floorplan describer: turn the built graph into per-module worksheets. The agent in this session
+// (Claude Code, Codex, Cursor or Grok) writes a human-readable name and one-line description for every
+// file and route. There is no separate naming command. Parallel subagents can split the worksheets.
 //
 // usage: node describe.mjs [root]                  write worksheets + description skeletons, print an index
 //        node describe.mjs [root] --all            include entries that already have descriptions
@@ -316,7 +317,7 @@ if (args.json) {
 }
 if (!index.length) { console.log('✓ Every file and route already has a description. Use --all to regenerate worksheets for everything.'); process.exit(0); }
 console.log(`${index.length} worksheet(s) in floorplan/.cache/worksheets/ covering ${totals.files} files and ${totals.routes} routes still to describe.`);
-console.log('Each has a matching skeleton in floorplan/descriptions/<key>.json. Fill those in, then run build.mjs.');
+console.log('Each has a matching skeleton in floorplan/descriptions/<key>.json. Fill those in yourself from the worksheets (you are naming things; there is no separate naming command), then run build.mjs.');
 console.log(`Audience: ${audience}. Write in ${STYLE}\n`);
 console.log('key'.padEnd(34) + 'files'.padStart(6) + 'routes'.padStart(8) + 'loc'.padStart(8) + '  module');
 for (const w of index.sort((a, b) => b.files - a.files)) console.log(w.key.padEnd(34) + String(w.files).padStart(6) + String(w.routes).padStart(8) + fmtNum(w.loc).padStart(8) + '  ' + w.node);

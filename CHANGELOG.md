@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The Ask bar works from Cursor and Grok.** It auto-detects the Cursor CLI (`agent` / `cursor-agent` in read-only ask mode, your own sign-in, no API key), Grok through the xAI API (`XAI_API_KEY`, default model `grok-4.7`, read-only file tools scoped to the project), then Claude Code and Codex as before. `FLOORPLAN_ASK_BACKEND=cursor|grok|claude|codex` pins one. The badge and the answer name the backend. When none is available, the bar lists how to set up all four. The API key stays on the server. See [Cursor and Grok](docs/cursor-and-grok.md).
+
 ## 0.11.0 (2026-11-16)
 
 - **Serverless Framework endpoints are on the map:** a backend whose endpoints are declared in `serverless.yml` rather than in code showed none, so the website's requests to it weren't connected and Health skipped its sign-in check. Endpoints now come from each function's `http` and `httpApi` events (`path` and `method`, `any` and `*`, and the short `http: GET /orders` form) in `serverless.yml`, `serverless-*.yml` and `serverless_*.yml`, including function lists split across files included with `${file(./functions.yml)}`. Each endpoint sits in the file its `handler:` names (`src/orders.create` is `create` in `src/orders.ts`), followed through a file that re-exports it, or into another file's function when the handler only passes the request on to it (`(event) => withEvent(event, options, orders.create)`). Health counts an `authorizer`, `private: true` (an API key) or a sign-in check handed to the wrapper as protecting an endpoint, and still reads the handler for a check of its own. CloudFormation tags (`!Ref`, `!GetAtt`, `!Sub`), `${opt:…}` and `${self:…}` variables and anchors are read without trouble, and the scan summary lists schedules, queues, streams and other background functions for a worker node. Sample configs in test folders add no endpoints. Reported and fixed by @ShehanEk in #131 and #132.

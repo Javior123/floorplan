@@ -1,5 +1,15 @@
 # Troubleshooting
 
+### The Ask bar says nothing is available
+
+The server didn't find a backend. Any one of these is enough; restart `node floorplan/serve.mjs` after you set it up. The bar lists all four.
+
+- **Cursor CLI:** install [`agent`](https://cursor.com/docs/cli/overview) (or `cursor-agent`), run `agent login`, then `FLOORPLAN_ASK_BACKEND=cursor node floorplan/serve.mjs`. No API key. If `agent` on your PATH is some other program, pass `--cursor /path/to/agent`.
+- **Grok:** `XAI_API_KEY=… node floorplan/serve.mjs`. The key stays in that process. Optional: `FLOORPLAN_MODEL=grok-4.7`.
+- **Claude Code** or **Codex:** see the two sections below.
+
+`FLOORPLAN_ASK_BACKEND=cursor|grok|claude|codex` pins one. If that one is missing, the others are not tried.
+
 ### The Ask bar says it needs the Claude Code CLI
 The map is open without a way to ask questions. Either:
 - install the [Claude Code CLI](https://code.claude.com/docs/en/overview), sign in, then ask Claude to update the floorplan or run `node floorplan/serve.mjs`;

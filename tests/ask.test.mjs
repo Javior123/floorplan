@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import http from 'node:http';
 import { REPO, shopApp, run, cleanup } from './helpers.mjs';
 
 const FAKE = path.join(REPO, 'tests', 'fixtures', 'fake-cli');
@@ -17,7 +18,7 @@ async function serve(env) {
   const log = path.join(root, `fake-${servers.length}.log`);
   const port = 20000 + Math.floor(Math.random() * 20000);
   const server = spawn(process.execPath, [path.join(root, 'floorplan', 'serve.mjs'), '--port', String(port), '--no-open'], {
-    cwd: root, env: { ...process.env, FLOORPLAN_NO_PROMPTS: '1', FLOORPLAN_ENGINE: '', FAKE_LOG: log, ...env }, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd: root, env: { ...process.env, FLOORPLAN_NO_PROMPTS: '1', FLOORPLAN_ENGINE: '', FLOORPLAN_ASK_BACKEND: '', XAI_API_KEY: '', FLOORPLAN_XAI_BASE_URL: '', FLOORPLAN_CURSOR: path.join(root, 'no-such-cursor'), FAKE_LOG: log, ...env }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   servers.push(server);
   const base = await new Promise((resolve, reject) => {
@@ -160,4 +161,119 @@ test('on Windows, a Claude Code npm install with only bin/claude.exe is found an
   const s = await serve({ FLOORPLAN_CLAUDE: path.join(npm, 'claude'), FLOORPLAN_CODEX: path.join(root, 'no-such-cli') });
   assert.equal(s.page.engine, 'claude');
   assert.equal(s.page.version, process.version);
+});
+
+test('questions can run through the Cursor CLI in read-only ask mode, and the answer names it', async () => {
+  const s = await serve({
+    FLOORPLAN_ASK_BACKEND: 'cursor',
+    FLOORPLAN_CURSOR: path.join(FAKE, 'fake-cursor.mjs'),
+    FLOORPLAN_CLAUDE: path.join(FAKE, 'fake-claude.mjs'),
+    FLOORPLAN_CODEX: path.join(FAKE, 'fake-codex.mjs'),
+  });
+  assert.equal(s.page.engine, 'cursor');
+  assert.equal(s.page.label, 'Cursor CLI');
+  const events = await ask(s, 'How do refunds work?');
+  assert.deepEqual(pick(events, 'progress').map((p) => p.text), ['Reading shop-api/routes/orders.js']);
+  const [answer] = pick(events, 'answer');
+  assert.equal(answer.title, 'Refunds');
+  assert.equal(answer.backend, 'cursor');
+  assert.equal(answer.backendLabel, 'Cursor CLI');
+  const [call] = s.calls();
+  assert.equal(call.args[call.args.indexOf('--mode') + 1], 'ask');
+  assert.ok(call.args.includes('-p'));
+  assert.equal(call.args[call.args.indexOf('--output-format') + 1], 'stream-json');
+  assert.ok(call.args.includes('--trust'));
+  assert.ok(!call.args.includes('--force') && !call.args.includes('--yolo'));
+  assert.equal(fs.realpathSync(call.args[call.args.indexOf('--workspace') + 1]), fs.realpathSync(root));
+  const html = await (await fetch(s.base + '/')).text();
+  assert.match(html, /Answered by/);
+  assert.match(html, /cursor-agent/);
+});
+
+test('FLOORPLAN_ASK_BACKEND pins one backend and does not fall back to another that is installed', async () => {
+  const s = await serve({
+    FLOORPLAN_ASK_BACKEND: 'cursor',
+    FLOORPLAN_CURSOR: path.join(root, 'no-such-cursor'),
+    FLOORPLAN_CLAUDE: path.join(FAKE, 'fake-claude.mjs'),
+    FLOORPLAN_CODEX: path.join(FAKE, 'fake-codex.mjs'),
+  });
+  assert.equal(s.page.cli, false);
+  assert.equal(s.page.want, 'cursor');
+  const [failure] = pick(await ask(s, 'Anything?'), 'failure');
+  assert.equal(failure.code, 'cli_missing');
+  assert.match(failure.message, /Cursor CLI not found/);
+  for (const phrase of ['XAI_API_KEY', 'Claude Code', 'Codex', 'FLOORPLAN_ASK_BACKEND']) assert.match(failure.message, new RegExp(phrase));
+});
+
+test('with no backend, asking explains how to set up all four, and the page holds no API key', async () => {
+  const key = 'floorplan-test-key-should-not-leak';
+  const s = await serve({
+    FLOORPLAN_CLAUDE: path.join(root, 'no-such-cli'),
+    FLOORPLAN_CODEX: path.join(root, 'no-such-cli'),
+    FLOORPLAN_CURSOR: path.join(root, 'no-such-cursor'),
+    XAI_API_KEY: '',
+  });
+  assert.equal(s.page.cli, false);
+  const html = await (await fetch(s.base + '/')).text();
+  assert.match(html, /XAI_API_KEY/);
+  assert.match(html, /cursor-agent/);
+  assert.match(html, /Claude Code/);
+  assert.match(html, /Codex/);
+  assert.doesNotMatch(html, new RegExp(key));
+  const [failure] = pick(await ask(s, 'Hi'), 'failure');
+  assert.equal(failure.code, 'cli_missing');
+  for (const phrase of ['Cursor CLI', 'XAI_API_KEY', 'Claude Code', 'Codex']) assert.match(failure.message, new RegExp(phrase));
+});
+
+test('Grok answers through the xAI tool loop, rejects a path outside the project, and the key stays off the page', async () => {
+  const secret = path.join(path.dirname(root), 'floorplan-grok-secret.txt');
+  fs.writeFileSync(secret, 'SUPERSECRET-GROK');
+  const key = 'floorplan-test-key-9f3a';
+  let toolBody = '';
+  const mock = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (d) => chunks.push(d));
+    req.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString() || '{}');
+      if (req.headers.authorization !== `Bearer ${key}`) { res.writeHead(401); return res.end('no'); }
+      const tool = (body.messages || []).find((m) => m.role === 'tool');
+      if (!tool) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ choices: [{ message: { content: null, tool_calls: [{ id: 'c1', type: 'function', function: { name: 'read_file', arguments: JSON.stringify({ path: '../floorplan-grok-secret.txt' }) } }] } }] }));
+      }
+      toolBody = String(tool.content || '');
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ title: 'Refunds', answer: 'Refunds go through [[f:shop-api/routes/orders.js]].', items: [{ id: 'f:shop-api/routes/orders.js', note: 'Orders.' }] }) } }] }));
+    });
+  });
+  await new Promise((resolve) => mock.listen(0, '127.0.0.1', resolve));
+  const xaiPort = mock.address().port;
+  try {
+    const s = await serve({
+      FLOORPLAN_ASK_BACKEND: 'grok',
+      XAI_API_KEY: key,
+      FLOORPLAN_XAI_BASE_URL: `http://127.0.0.1:${xaiPort}/v1`,
+      FLOORPLAN_CLAUDE: path.join(FAKE, 'fake-claude.mjs'),
+      FLOORPLAN_CURSOR: path.join(root, 'no-such-cursor'),
+      FLOORPLAN_CODEX: path.join(root, 'no-such-cli'),
+    });
+    assert.equal(s.page.engine, 'grok');
+    assert.equal(s.page.model, 'grok-4.7');
+    const html = await (await fetch(s.base + '/')).text();
+    assert.doesNotMatch(html, new RegExp(key));
+    const health = await (await fetch(s.base + '/api/health', { headers: { 'x-floorplan-token': s.token } })).json();
+    assert.doesNotMatch(JSON.stringify(health), new RegExp(key));
+    assert.equal(health.engine, 'grok');
+    const events = await ask(s, 'How do refunds work?');
+    const [answer] = pick(events, 'answer');
+    assert.equal(answer?.title, 'Refunds');
+    assert.equal(answer.backend, 'grok');
+    assert.equal(answer.backendLabel, 'Grok');
+    assert.match(toolBody, /outside the project/);
+    assert.doesNotMatch(toolBody, /SUPERSECRET-GROK/);
+    assert.ok(pick(events, 'progress').some((p) => /Reading/.test(p.text)));
+  } finally {
+    await new Promise((resolve) => mock.close(resolve));
+    fs.rmSync(secret, { force: true });
+  }
 });
