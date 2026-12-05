@@ -25,7 +25,7 @@ The scripts do the mechanical work: finding repos, parsing imports and routes, m
 Existing map: !`node ${CLAUDE_SKILL_DIR}/scripts/status.mjs || true`
 Arguments: $ARGUMENTS
 
-**In Codex** (or any agent that left the two lines above unfilled): `${CLAUDE_SKILL_DIR}` in every command here means this skill's folder, the one holding this SKILL.md, so use its path. Run `node <that folder>/scripts/status.mjs` from the codebase root yourself to see whether a map exists, and take the path and `--refresh` from the user's request. The scripts notice they're running under Codex, so the map's Ask bar and "Fix with" prompts use Codex.
+**In Codex, Cursor or Grok** (or any agent that left the two lines above unfilled): `${CLAUDE_SKILL_DIR}` in every command here means this skill's folder, the one holding this SKILL.md, so use its path. Run `node <that folder>/scripts/status.mjs` from the codebase root yourself to see whether a map exists, and take the path and `--refresh` from the user's request. The scripts notice Codex (`CODEX_THREAD_ID`), Cursor (`CURSOR_AGENT` or `CURSOR_CONVERSATION_ID`) and Grok (`GROK_AGENT`, `GROK_SESSION_ID` or `XAI_AGENT`). If a Grok session sets none of those, pass `--agent grok` (or `FLOORPLAN_AGENT=grok`) on build.mjs so the map's Ask bar and "Fix with" prompts name Grok. `XAI_API_KEY` is not treated as "this session is Grok": it only turns on the Ask box.
 
 ## Nothing built yet? Draw a blueprint
 
@@ -101,7 +101,7 @@ The codebase root is the argument if one was given, otherwise the current direct
    This writes one worksheet per module (`floorplan/.cache/worksheets/<key>.md`) and a skeleton to fill in (`floorplan/descriptions/<key>.json`). Each worksheet holds a digest of every file (docstrings, definitions, what it uses, and the files that import it, send it web requests or name it) and every route (handler, docstring), and quotes the code of each route it lists and the whole of very short files (secrets masked). That's enough to describe most files without opening them.
    - Read [references/writing-descriptions.md](references/writing-descriptions.md) first, especially "Say what it does today": describe what the quoted code does, say so plainly when it's a placeholder, and don't claim who runs or uses something unless the worksheet or the code shows it.
    - **More than ~150 files:** split the worksheets across parallel subagents if you have them, ~100–150 files each, grouped by area (backend routes, services, scripts, tests, UI). Give each one its worksheet keys, the codebase root and the writing guide, and tell it to edit only its own `descriptions/<key>.json` files and keep the keys unchanged.
-   - **Smaller codebases:** do it yourself.
+   - **Smaller codebases:** do it yourself. You are the one naming things, whether you are Claude Code, Codex, Cursor or Grok. describe.mjs only writes worksheets and empty JSON skeletons. There is no separate naming command and no need for CLAUDE.md.
 
    Then rebuild. The build reports `DESCRIPTIONS files X/Y · routes X/Y`. Get both to 100%: re-run describe.mjs and it lists only what's still missing.
 
@@ -128,20 +128,24 @@ The codebase root is the argument if one was given, otherwise the current direct
 
 ## 9. Opening the map and asking questions
 
-The map has a floating Ask bar. The user types a question, and the agent answers with text plus an answer board: the relevant cards, the connections among them, a note on each card, and an optional step-by-step walkthrough. There are two ways to power it. The UI is the same either way.
+The map has a floating Ask bar. The user types a question, and the agent answers with text plus an answer board: the relevant cards, the connections among them, a note on each card, and an optional step-by-step walkthrough. The UI is the same whichever backend answers. The badge names that backend, and the answer says "Answered by …".
 
-- **Claude Code CLI or Codex (best).** The map's server (`floorplan/serve.mjs`, started by open.mjs in step 8) serves it at http://127.0.0.1:4378, or the next free port. Each question runs on the user's own sign-in, in the codebase, read-only, so answers can cite real code:
+- **A backend on this computer (best).** The map's server (`floorplan/serve.mjs`, started by open.mjs in step 8) serves it at http://127.0.0.1:4378, or the next free port. It listens on `127.0.0.1` only. Each question runs read-only, in the codebase:
+  - **Cursor CLI:** `agent` or `cursor-agent` with `-p --mode ask` (read-only ask mode; `--force` and `--yolo` are never passed) on the user's own Cursor sign-in. No API key.
+  - **Grok:** the xAI API at `https://api.x.ai/v1` when `XAI_API_KEY` is set in the server's environment. The key is not sent to the browser. The default model is `grok-4.7` (`--model` or `FLOORPLAN_MODEL` overrides it). The API cannot see the disk, so the server runs a small read-only tool loop (read a file, list a directory, grep) scoped to the project root.
   - **Claude Code:** `claude -p` with the map (via `floorplan/query.mjs`) plus Read/Grep/Glob on the source. The server finds `claude` on PATH or in `~/.local/bin`.
   - **Codex:** `codex exec` in Codex's read-only sandbox, with nothing saved to their Codex history. The server finds `codex` on PATH, or the CLI that comes with the Codex app.
 
-  It uses the agent that built the map, and falls back to the other if that one isn't installed. `--engine claude|codex` forces one, `--claude <path>` or `--codex <path>` points at an unusual install, `--model <name>` picks the model, and `--editor <name or link>` the editor **Open in editor** opens, over architecture.json's `editor` (open.mjs passes all of these through). Users can also run `node floorplan/serve.mjs` themselves at any time, and stop a background one with `node floorplan/serve.mjs --stop`.
+  It uses the agent that built the map when that backend is available, then the others in the order cursor, grok, claude, codex. So a map Claude built still uses Claude Code when `claude` is installed. `FLOORPLAN_ASK_BACKEND=cursor|grok|claude|codex` (or `--ask-backend`) pins one and does not fall back; `--engine` / `FLOORPLAN_ENGINE` still does the same. `--claude`, `--codex` or `--cursor` points at an unusual install, `--model <name>` picks the model, and `--editor <name or link>` the editor **Open in editor** opens, over architecture.json's `editor` (open.mjs passes all of these through). Users can also run `node floorplan/serve.mjs` themselves at any time, and stop a background one with `node floorplan/serve.mjs --stop`. If nothing is available, the Ask bar lists how to set up all four.
 - **Claude app.** If you're running in the Claude app (the Artifact tool is available), offer to publish the map so they can open it there and ask questions on their own Claude account. Answers then come from the map only (names, descriptions, connections, endpoints), not the source, and the Ask bar shows a hint to install the CLI for a better experience. To publish:
   1. `node ${CLAUDE_SKILL_DIR}/scripts/build.mjs <root> --artifact`. This writes `floorplan/artifact.html` without the machine's absolute path.
   2. Publish that file with the Artifact tool, `capabilities: {"sample": {}}`, and keep the same file path for later publishes so the URL stays stable.
   3. After each refresh, rebuild with `--artifact` and republish.
 
   Publishing uploads the map (paths, names, descriptions, structure), not the source code, to their private claude.ai account. Say that before you do it.
-- **Neither:** `floorplan/index.html` still opens directly in a browser. The Ask bar explains what's needed.
+- **Neither:** `floorplan/index.html` still opens directly in a browser. The Ask bar explains what's needed for Cursor, Grok, Claude Code and Codex.
+
+**Still Claude-only, on purpose.** The skill frontmatter (`allowed-tools`, `${CLAUDE_SKILL_DIR}`, and the `!` status line) is Claude Code's skill format. A test requires that allowlist to stay exactly the skill's own scripts, so it is unchanged; Cursor and Grok ignore it and use the folder path as the paragraph above says. `CLAUDE.local.md` is written only for Claude Code, and only if the user says yes. Publishing with `--artifact` is the Claude app. Claude Code and Codex still install from their plugin marketplaces; Cursor and Grok follow this file directly.
 
 ### Sharing a copy
 

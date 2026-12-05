@@ -233,6 +233,8 @@ function floorplanFlowInstructions(G, engine) {
     `You build guided flows for an interactive architecture map of the codebase "${G.project.name}". A flow is an ordered walkthrough: each step is one map item (module n:..., file f:..., endpoint r:..., or export s:...) and a note on what happens there.`,
     engine === 'cli'
       ? 'Find the items with `node floorplan/query.mjs find "<words>"`, `show <id>` and `path <fromId> <toId>`; read source files when you need to confirm the order of events.'
+      : engine === 'grok'
+      ? 'A map overview is included in the prompt. Use read_file, list_dir and grep (they only see this project) when you need to confirm the order of events.'
       : 'Find the items with the tools find_items, get_item and dependency_path.',
     'Trace what the person asks for from its trigger (a user action, webhook, cron job) to its final effect (database write, external call, response).',
     'Use 3-9 steps. Prefer the most specific item that tells the story (an endpoint over its file, a file over its module), and make consecutive steps things that really call or import each other.',
@@ -243,6 +245,8 @@ function floorplanFlowInstructions(G, engine) {
 function floorplanAskInstructions(G, engine) {
   const tools = engine === 'cli'
     ? `Query the map from the shell: \`node floorplan/query.mjs overview\`, \`node floorplan/query.mjs find "<words>" [--kind module|file|endpoint|symbol]\`, \`node floorplan/query.mjs show <id>\`, \`node floorplan/query.mjs path <fromId> <toId>\`. Every result is JSON with ids. Start with the map; read or grep source files when you need specifics the map does not have.`
+    : engine === 'grok'
+    ? `A compact overview of the map is included in the prompt. You also have read_file, list_dir and grep, which can only see files inside the project (a path outside it is rejected). Start from the overview; read or search source when you need specifics the map does not have. Do not invent file contents.`
     : `Use the tools find_items, get_item and dependency_path to explore the map. You cannot read source files, so answer from the map's names, descriptions, endpoints and connections, and say so when a question needs the code itself.`;
   const bp = G.meta?.blueprint;
   return [

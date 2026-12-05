@@ -650,14 +650,14 @@ fs.writeFileSync(path.join(outDir, 'index.html'), html);
 // (and without the reasons on dismissed health issues, which are notes to self)
 const sharedHealth = graph.health?.dismissed ? { ...graph.health, dismissed: graph.health.dismissed.map(({ reason, ...d }) => d) } : graph.health;
 if (args.artifact) fs.writeFileSync(path.join(outDir, 'artifact.html'), page({ ...graph, ...(sharedHealth ? { health: sharedHealth } : {}), meta: { ...graph.meta, root: null, agent: 'claude' } }));
-// Self-contained helpers next to the map: ask questions through the Claude Code CLI or Codex (serve.mjs)
-// and the graph lookups it hands to them (query.mjs). They need only Node, not this skill.
+// Self-contained helpers next to the map: ask questions (serve.mjs, and ask-backends.mjs for Cursor and
+// Grok) and the graph lookups it hands to them (query.mjs). They need only Node, not this skill.
 fs.writeFileSync(path.join(outDir, 'query.mjs'), `${graphQuery}
 // ---- cli ----
 ${fs.readFileSync(path.join(SKILL_DIR, 'assets', 'query-cli.mjs'), 'utf8')}`);
 // Written fresh, not copied: a copy keeps the original's permissions, so a skill installed read-only left
 // read-only files here and the next build couldn't replace them. Removing first replaces one left that way.
-for (const name of ['serve.mjs', 'page-safety.mjs']) {
+for (const name of ['serve.mjs', 'page-safety.mjs', 'ask-backends.mjs']) {
   const bytes = fs.readFileSync(path.join(SKILL_DIR, 'assets', name));
   fs.rmSync(path.join(outDir, name), { force: true });
   fs.writeFileSync(path.join(outDir, name), bytes);
@@ -689,6 +689,8 @@ report.push(graph.recent
 // equivalent (AGENTS.md is shared with the team), so a map built by Codex leaves the project's notes alone,
 // and so does a map made without an agent session. Unattended mode never writes outside the map folder.
 if (agent === 'codex') report.push('AGENT  Codex: questions on the map run through Codex');
+if (agent === 'cursor') report.push('AGENT  Cursor: questions on the map run through the Cursor CLI, read-only');
+if (agent === 'grok') report.push('AGENT  Grok: questions on the map run through the xAI API');
 if (agent === 'none') report.push("AGENT  none: made without an agent session, so the map's prompts don't name one");
 let claudeNote = null;
 if (scan.blueprint) report.push('BLUEPRINT  planned, not built yet: drawn from floorplan/plan.json');
@@ -714,7 +716,7 @@ else {
     wrote: [
       path.join(outDir, '.gitignore'), path.join(outDir, 'graph.json'), path.join(outDir, 'index.html'),
       ...(args.artifact ? [path.join(outDir, 'artifact.html')] : []),
-      path.join(outDir, 'query.mjs'), path.join(outDir, 'serve.mjs'), path.join(outDir, 'page-safety.mjs'),
+      path.join(outDir, 'query.mjs'), path.join(outDir, 'serve.mjs'), path.join(outDir, 'page-safety.mjs'), path.join(outDir, 'ask-backends.mjs'),
       ...(scan.blueprint ? [path.join(outDir, '.cache', 'skill.json')] : []),
     ].map(relPath),
     report: report.join('\n'),

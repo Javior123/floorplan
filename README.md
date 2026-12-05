@@ -163,7 +163,7 @@ Want to click around yourself? Open the [live demo](https://haydenschmitty.githu
 
 ## Install
 
-You need [Node.js 18+](https://nodejs.org) and either Claude Code or Codex. Floorplan runs on the plan you already have, with no API keys.
+You need [Node.js 18+](https://nodejs.org). The map's Ask bar can use the Cursor CLI, Grok (`XAI_API_KEY`), Claude Code, or Codex. Claude Code, Codex and the Cursor CLI use the sign-in you already have. Grok is the one that needs an API key, and that key stays on your computer.
 
 ### Claude Code
 
@@ -192,6 +192,29 @@ codex plugin add floorplan@floorplan
 ```
 
 Start a new chat and ask for a floorplan, or type `$floorplan`. The map's Ask bar runs on your own Codex sign-in, with no API key. More in [Floorplan in Codex](docs/codex.md).
+
+### Cursor and Grok
+
+The same skill and scripts run in Cursor and in Grok. There is no separate marketplace install: point the agent at `skills/floorplan/SKILL.md` (this repo, or a checkout of it) and ask for a floorplan. Full steps are in [Cursor and Grok](docs/cursor-and-grok.md).
+
+**Ask with the Cursor CLI** (your Cursor sign-in, no API key). The server runs `agent -p --mode ask`, which is read-only:
+
+```bash
+agent login
+node floorplan/serve.mjs
+# or pin it:
+FLOORPLAN_ASK_BACKEND=cursor node floorplan/serve.mjs
+```
+
+**Ask with Grok** (the key never goes to the browser). Default model is `grok-4.7`:
+
+```bash
+XAI_API_KEY=your-key node floorplan/serve.mjs
+# or pin it, and optionally pick a model:
+FLOORPLAN_ASK_BACKEND=grok FLOORPLAN_MODEL=grok-4.7 node floorplan/serve.mjs
+```
+
+If more than one is installed, the map uses the agent that built it when that one is available, then Cursor, Grok, Claude Code and Codex. `FLOORPLAN_ASK_BACKEND=cursor|grok|claude|codex` forces one and does not fall back.
 
 ## Quick start
 

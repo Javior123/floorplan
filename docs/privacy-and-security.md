@@ -10,6 +10,8 @@ For what the plugin itself can and can't do on your computer (no hooks, MCP serv
 | Writing names and descriptions | Claude or Codex, through your session | the files it reads, the same as any other task you give it |
 | The map | your browser | nothing. Its layout engine and fonts are bundled into the file, so it works offline |
 | The map's server (`serve.mjs`) | your computer, listening on `127.0.0.1` only | nothing on its own |
+| Asking questions (Cursor CLI) | `agent -p --mode ask` on your computer, with your Cursor sign-in. Read-only: no `--force` or `--yolo` | your question, and the files Cursor chooses to read |
+| Asking questions (Grok) | the map's server, to `https://api.x.ai/v1`, only when `XAI_API_KEY` is set | your question, a short overview of the map, and file text the model asks to read inside the project. The key stays on this computer |
 | Asking questions (Claude Code CLI) | a `claude -p` session on your computer, with your account | your question, and the files Claude chooses to read |
 | Asking questions (Codex) | a `codex exec` run on your computer, with your ChatGPT sign-in, not saved to your Codex history | your question, and the files Codex chooses to read |
 | Changing a blueprint from the map | the same as asking questions, with Claude Code or Codex; the map's server then writes only the plan's files in `floorplan/` | your request, and the files the AI chooses to read |
@@ -17,7 +19,7 @@ For what the plugin itself can and can't do on your computer (no hooks, MCP serv
 | Exporting a copy | your computer: the map's server writes one HTML file | nothing. You decide who gets the file. It holds the map, plus Health or recent work only if you tick them, and never your folder path, git remotes or source code |
 | Floorplan Cloud waitlist (only if you sign up) | the map's server, to Floorplan's waitlist service | the email you typed or chose, and "just me" or "with my team". See [below](#floorplan-cloud-waitlist) |
 
-Floorplan has no analytics or telemetry, no dependencies to install, and no install scripts. Its only outside connection is the opt-in waitlist below, and nothing reaches it unless you sign up. The map's few links to documentation open only when you click them.
+Floorplan has no analytics or telemetry, no dependencies to install, and no install scripts. Its outside connections are the opt-in waitlist below, and, only when you ask a question with Grok, the xAI API. Nothing reaches the waitlist unless you sign up, and nothing reaches xAI unless `XAI_API_KEY` is set and you use the Ask bar. The map's few links to documentation open only when you click them. The API key is never put in the page.
 
 The layout engine ([elkjs](https://github.com/kieler/elkjs) 0.9.3, EPL-2.0) and fonts (Inter and JetBrains Mono, SIL Open Font License) are bundled in `skills/floorplan/assets/vendor/` with their licenses, and every build copies them into the map.
 
@@ -27,6 +29,8 @@ The layout engine ([elkjs](https://github.com/kieler/elkjs) 0.9.3, EPL-2.0) and 
 - Every start creates a random token, which only the map page it serves receives. Asking questions and saving flows require that token, and those requests are refused when they come from another website.
 - It answers only to `127.0.0.1` and `localhost` at its own port, so a website that points its own domain at your computer (DNS rebinding) can't load the map or its token.
 - Questions run Claude with **read-only** tools: reading files, searching, and the map's own lookup script. It can't edit files or run other commands.
+- With the Cursor CLI, questions run in **ask mode** (`--mode ask`), which is read-only. Floorplan never passes `--force` or `--yolo`.
+- With Grok, the server calls the xAI API and runs **read-only** tools itself: read a file, list one directory, or search. Paths are resolved against the project root; `..`, absolute paths outside the project, and symlinks that leave the project are rejected. Reads and searches are size-capped.
 - With Codex, questions run in Codex's **read-only** sandbox: it can read and search, but not write files.
 - On a blueprint (a map planned from a PRD), **Change** requests run the same read-only way. The agent replies with the updated plan, and the server itself writes only `floorplan/plan.json`, `floorplan/architecture.json` and `floorplan/recent-work.json`, after checking them, keeping the old copies for Undo.
 - It stops by itself two hours after the last tab closes, and `node floorplan/serve.mjs --stop` stops it immediately.
